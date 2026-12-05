@@ -14,6 +14,7 @@ Allow: /privacy-policy/
 Allow: /delete-account/
 Allow: /sitemap.xml
 Allow: /manifest.json
+Allow: /app-ads.txt
 Allow: /assets/
 Allow: /css/
 Allow: /js/
