@@ -4,7 +4,12 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var S = function () { return window.arroutSettings || (window.arroutSettings = {}); };
-  function saveSettings() { try { localStorage.setItem('arrout_settings_v1', JSON.stringify(S())); } catch (e) {} }
+  function saveSettings() {
+    try { localStorage.setItem('arrout_settings_v1', JSON.stringify(S())); } catch (e) {}
+    if (window.FirebaseSync && typeof window.FirebaseSync.scheduleCloudSync === 'function') {
+      window.FirebaseSync.scheduleCloudSync();
+    }
+  }
   function snd(n) { try { var s = window.soundEngine; if (s && s[n]) s[n](); } catch (e) {} }
 
   var DARK = { bg1: '#0E1628', bg2: '#17233D', card: '#1F2D4A', text: '#E8EEF8', muted: '#9FB0C8', acc: '#6C8CFF', acc2: '#5BC0EB', p1: '#3B5BDB', p2: '#6C5CE7', pill: '#26335A', accText: '#A9B8FF', dot: '#3A4A6B', title: '#8FB0FF',

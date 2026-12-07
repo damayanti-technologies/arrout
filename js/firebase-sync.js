@@ -13,11 +13,22 @@
  */
 
 (function () {
-  const SYNC_DEBOUNCE_MS = 1500;
+  const SYNC_DEBOUNCE_MS = 1200;
+  const PENDING_SYNC_KEY = 'arrout_pending_cloud_sync';
   let syncTimer = null;
   let authUser = null;
   let isSyncing = false;
   let isInitialized = false;
+  let hasPendingSync = false;
+  try { hasPendingSync = localStorage.getItem(PENDING_SYNC_KEY) === '1'; } catch (e) {}
+
+  function setPendingSync(flag) {
+    hasPendingSync = !!flag;
+    try {
+      if (hasPendingSync) localStorage.setItem(PENDING_SYNC_KEY, '1');
+      else localStorage.removeItem(PENDING_SYNC_KEY);
+    } catch (e) {}
+  }
 
   const FirebaseSync = {
     user: null,
@@ -123,7 +134,9 @@
         authUser = authObj;
         if (window.storageManager && window.storageManager.data) {
           window.storageManager.data.username = googleName;
-          try { window.storageManager.save(); } catch (e) {}
+          if (typeof window.storageManager.saveLocalOnly === 'function') {
+            window.storageManager.saveLocalOnly();
+          }
         }
         console.log('[FirebaseSync] User authenticated:', authObj.email || authObj.uid);
         this.updateAuthUI(authObj);
@@ -138,7 +151,11 @@
           }
           if (window.storageManager && window.storageManager.data) {
             window.storageManager.data.username = 'Arrow Pilot';
-            try { window.storageManager.save(); } catch (e) {}
+            if (typeof window.storageManager.saveLocalOnly === 'function') {
+              window.storageManager.saveLocalOnly();
+            } else {
+              try { window.storageManager.save(); } catch (e) {}
+            }
           }
           this.updateAuthUI(null);
         }
@@ -629,7 +646,11 @@
 
       if (window.storageManager && window.storageManager.data) {
         window.storageManager.data.username = 'Arrow Pilot';
-        try { window.storageManager.save(); } catch (e) {}
+        if (typeof window.storageManager.saveLocalOnly === 'function') {
+          window.storageManager.saveLocalOnly();
+        } else {
+          try { window.storageManager.save(); } catch (e) {}
+        }
       }
 
       if (this.auth) {
@@ -671,70 +692,213 @@
     },
 
     /**
+     * Merge cloud data into local state using lossless union rules.
+     * Returns { changed: boolean, localHasNewer: boolean }.
+     */
+    _mergeCloudIntoLocal(cloud, local, user) {
+      let changed = false;
+      let localHasNewer = false;
+
+      // 1. Rating: keep max
+      const cloudRating = Number(cloud.rating) || 1200;
+      const localRating = Number(local.rating) || 1200;
+      if (cloudRating > localRating) {
+        local.rating = cloudRating;
+        changed = true;
+      } else if (localRating > cloudRating) {
+        localHasNewer = true;
+      }
+
+      // 2. Username: always sync Google name if signed in
+      if (user) {
+        const googleName = user.displayName || (user.email ? user.email.split('@')[0] : '') || cloud.username || cloud.displayName;
+        if (googleName && local.username !== googleName) {
+          local.username = googleName;
+          changed = true;
+        }
+      }
+
+      // 3. Completed Levels: Union of all cleared levels, keeping earliest/latest clearedAt and fastest bestTime
+      const localLevels = local.completedLevels || {};
+      const cloudLevels = cloud.completedLevels || {};
+      local.completedLevels = localLevels;
+
+      for (const [lvlKey, cloudVal] of Object.entries(cloudLevels)) {
+        if (!cloudVal) continue;
+        if (!localLevels[lvlKey]) {
+          localLevels[lvlKey] = cloudVal;
+          changed = true;
+        } else {
+          const locVal = localLevels[lvlKey];
+          if (cloudVal.bestTime && (!locVal.bestTime || cloudVal.bestTime < locVal.bestTime)) {
+            locVal.bestTime = cloudVal.bestTime;
+            changed = true;
+          }
+          if (cloudVal.clearedAt && (!locVal.clearedAt || cloudVal.clearedAt > locVal.clearedAt)) {
+            locVal.clearedAt = cloudVal.clearedAt;
+            changed = true;
+          }
+          if (!locVal.difficulty && cloudVal.difficulty) {
+            locVal.difficulty = cloudVal.difficulty;
+            changed = true;
+          }
+        }
+      }
+      for (const lvlKey of Object.keys(localLevels)) {
+        if (!cloudLevels[lvlKey]) {
+          localHasNewer = true;
+          break;
+        }
+      }
+
+      // 4. Stats: Union and best totals
+      local.stats = local.stats || {};
+      const cloudStats = cloud.stats || {};
+      const totalCleared = Object.keys(localLevels).length;
+      if (local.stats.levelsCompleted !== totalCleared) {
+        local.stats.levelsCompleted = totalCleared;
+        changed = true;
+      }
+      ['matchesPlayed', 'matchesWon', 'matchesLost', 'streakDays'].forEach(k => {
+        const cv = Number(cloudStats[k]) || 0;
+        const lv = Number(local.stats[k]) || 0;
+        if (cv > lv) {
+          local.stats[k] = cv;
+          changed = true;
+        } else if (lv > cv) {
+          localHasNewer = true;
+        }
+      });
+      if (cloudStats.fastestTime && (!local.stats.fastestTime || cloudStats.fastestTime < local.stats.fastestTime)) {
+        local.stats.fastestTime = cloudStats.fastestTime;
+        changed = true;
+      }
+
+      // 5. Weekly Tournament (same active ISO week)
+      const curWeekId = (window.storageManager && typeof window.storageManager.getCurrentWeekId === 'function')
+        ? window.storageManager.getCurrentWeekId()
+        : local.tournamentWeekId;
+      if (cloud.tournamentWeekId && cloud.tournamentWeekId === curWeekId) {
+        if (local.tournamentWeekId !== curWeekId) {
+          local.tournamentWeekId = curWeekId;
+          local.tournamentPoints = 0;
+          local.tournamentWeeklyLevels = [];
+          local.tournamentQualifyingLevels = [];
+        }
+        const cPts = Number(cloud.tournamentPoints) || 0;
+        const lPts = Number(local.tournamentPoints) || 0;
+        if (cPts > lPts) {
+          local.tournamentPoints = cPts;
+          changed = true;
+        } else if (lPts > cPts) {
+          localHasNewer = true;
+        }
+        const mergedWeekly = Array.from(new Set([...(local.tournamentWeeklyLevels || []), ...(cloud.tournamentWeeklyLevels || [])]));
+        if (mergedWeekly.length > (local.tournamentWeeklyLevels || []).length) {
+          local.tournamentWeeklyLevels = mergedWeekly;
+          changed = true;
+        }
+        const mergedQual = Array.from(new Set([...(local.tournamentQualifyingLevels || []), ...(cloud.tournamentQualifyingLevels || [])]));
+        if (mergedQual.length > (local.tournamentQualifyingLevels || []).length) {
+          local.tournamentQualifyingLevels = mergedQual;
+          changed = true;
+        }
+        if (cloud.tournamentScore && (!local.tournamentScore || (cloud.tournamentScore.timeSec && cloud.tournamentScore.timeSec < (local.tournamentScore.timeSec || Infinity)))) {
+          local.tournamentScore = cloud.tournamentScore;
+          changed = true;
+        }
+      }
+
+      // 6. Achievements: Unlock if unlocked either locally or on cloud
+      const cloudAchMap = new Map((cloud.achievements || []).map(a => [a.id, a]));
+      (local.achievements || []).forEach(a => {
+        const ca = cloudAchMap.get(a.id);
+        if (ca && ca.unlocked && !a.unlocked) {
+          a.unlocked = true;
+          changed = true;
+        } else if (a.unlocked && (!ca || !ca.unlocked)) {
+          localHasNewer = true;
+        }
+      });
+
+      // 7. Themes: Union of owned themes
+      try {
+        let themesState = { owned: ['classic'], active: 'classic' };
+        const tRaw = localStorage.getItem('arrout_themes_v1');
+        if (tRaw) themesState = JSON.parse(tRaw);
+        const cloudThemes = cloud.themes || { owned: ['classic'], active: 'classic' };
+        const mergedOwned = Array.from(new Set([...(themesState.owned || ['classic']), ...(cloudThemes.owned || ['classic'])]));
+        if (mergedOwned.length > (themesState.owned || []).length || (!themesState.active && cloudThemes.active)) {
+          themesState.owned = mergedOwned;
+          themesState.active = themesState.active || cloudThemes.active || 'classic';
+          localStorage.setItem('arrout_themes_v1', JSON.stringify(themesState));
+          if (window.ArroutThemes && window.ArroutThemes.state) {
+            window.ArroutThemes.state.owned = mergedOwned;
+          }
+          changed = true;
+        }
+      } catch (e) {}
+
+      // 8. Daily Challenge Progress (arrout_daily_v1): Union of solved dates
+      if (cloud.dailyProgress && typeof cloud.dailyProgress === 'object') {
+        try {
+          const dLocal = JSON.parse(localStorage.getItem('arrout_daily_v1') || '{}');
+          dLocal.done = dLocal.done || {};
+          const dCloud = cloud.dailyProgress;
+          let dChanged = false;
+          for (const [dateKey, cRec] of Object.entries(dCloud.done || {})) {
+            if (!dLocal.done[dateKey]) {
+              dLocal.done[dateKey] = cRec;
+              dChanged = true;
+            } else if (cRec && cRec.ms && (!dLocal.done[dateKey].ms || cRec.ms < dLocal.done[dateKey].ms)) {
+              dLocal.done[dateKey] = cRec;
+              dChanged = true;
+            }
+          }
+          if (dCloud.maxKey && (!dLocal.maxKey || dCloud.maxKey > dLocal.maxKey)) {
+            dLocal.maxKey = dCloud.maxKey;
+            dChanged = true;
+          }
+          if (dChanged) {
+            localStorage.setItem('arrout_daily_v1', JSON.stringify(dLocal));
+            changed = true;
+          }
+        } catch (e) {}
+      }
+
+      return { changed, localHasNewer };
+    },
+
+    /**
      * Merge incoming real-time cloud data into local state
      */
     mergeRealtimeCloudData(cloud) {
       if (!cloud || isSyncing) return;
       const local = (window.storageManager && window.storageManager.data) ? window.storageManager.data : {};
-      let changed = false;
-
-      // Rating: keep highest
-      if (cloud.rating && cloud.rating !== local.rating) {
-        local.rating = Math.max(Number(local.rating) || 1200, Number(cloud.rating) || 1200);
-        changed = true;
-      }
-
-      // Completed levels: union of all cleared levels
-      const cloudLevels = cloud.completedLevels || {};
-      local.completedLevels = local.completedLevels || {};
-      for (const [lvlKey, cloudVal] of Object.entries(cloudLevels)) {
-        if (!local.completedLevels[lvlKey]) {
-          local.completedLevels[lvlKey] = cloudVal;
-          changed = true;
-        } else {
-          const locVal = local.completedLevels[lvlKey];
-          if (cloudVal.bestTime && (!locVal.bestTime || cloudVal.bestTime < locVal.bestTime)) {
-            locVal.bestTime = cloudVal.bestTime;
-            changed = true;
-          }
-        }
-      }
-
-      // Stats
-      if (cloud.stats) {
-        local.stats = local.stats || {};
-        if (cloud.stats.matchesPlayed > (local.stats.matchesPlayed || 0)) {
-          local.stats.matchesPlayed = cloud.stats.matchesPlayed;
-          changed = true;
-        }
-        if (cloud.stats.matchesWon > (local.stats.matchesWon || 0)) {
-          local.stats.matchesWon = cloud.stats.matchesWon;
-          changed = true;
-        }
-        if (cloud.stats.matchesLost > (local.stats.matchesLost || 0)) {
-          local.stats.matchesLost = cloud.stats.matchesLost;
-          changed = true;
-        }
-        if (cloud.stats.streakDays > (local.stats.streakDays || 0)) {
-          local.stats.streakDays = cloud.stats.streakDays;
-          changed = true;
-        }
-      }
+      const { changed, localHasNewer } = this._mergeCloudIntoLocal(cloud, local, this.user);
 
       if (changed) {
         console.log('[FirebaseSync] Real-time cloud update merged into local game.');
         if (window.storageManager) {
           window.storageManager.data = local;
-          try {
-            localStorage.setItem('arrow_escape_player_data_v1', JSON.stringify(local));
-          } catch (e) {}
+          if (typeof window.storageManager.saveLocalOnly === 'function') {
+            window.storageManager.saveLocalOnly();
+          } else {
+            try { localStorage.setItem('arrow_escape_player_data_v1', JSON.stringify(local)); } catch (e) {}
+          }
         }
         if (window.app) {
           if (typeof window.app.updateHUD === 'function') window.app.updateHUD();
           if (typeof window.app.renderProfile === 'function') window.app.renderProfile();
           if (typeof window.app.renderLevelGrid === 'function') window.app.renderLevelGrid();
+          if (window.app.currentScreen === 'daily' && typeof window.app.renderDailyChallenge === 'function') {
+            window.app.renderDailyChallenge();
+          }
         }
         this.setSyncStatus('🟢 Real-Time Cloud Sync Active');
+      }
+      if (localHasNewer) {
+        this.scheduleCloudSync();
       }
     },
 
@@ -745,6 +909,7 @@
     async syncOnLogin(user) {
       if (!this.db || !user) return;
       isSyncing = true;
+      clearTimeout(syncTimer);
       this.setSyncStatus('Syncing with Google Cloud...');
 
       try {
@@ -752,87 +917,19 @@
         const docSnap = await userRef.get();
         const local = (window.storageManager && window.storageManager.data) ? window.storageManager.data : {};
 
-        let themesState = { owned: ['classic'], active: 'classic' };
-        try {
-          const tRaw = localStorage.getItem('arrout_themes_v1');
-          if (tRaw) themesState = JSON.parse(tRaw);
-        } catch (e) {}
-
         if (docSnap.exists) {
           const cloud = docSnap.data();
           console.log('[FirebaseSync] Cloud data found. Merging local and cloud data...');
+          this._mergeCloudIntoLocal(cloud, local, user);
 
-          // 1. Rating: keep max
-          local.rating = Math.max(Number(local.rating) || 1200, Number(cloud.rating) || 1200);
-
-          // 2. Username: always sync Google name
-          const googleName = user.displayName || (user.email ? user.email.split('@')[0] : '') || cloud.username || cloud.displayName;
-          if (googleName) {
-            local.username = googleName;
-          }
-
-          // 3. Completed Levels: Union of all levels cleared, keeping best time
-          const localLevels = local.completedLevels || {};
-          const cloudLevels = cloud.completedLevels || {};
-          const mergedLevels = { ...cloudLevels };
-
-          for (const [lvlKey, localVal] of Object.entries(localLevels)) {
-            if (!mergedLevels[lvlKey]) {
-              mergedLevels[lvlKey] = localVal;
-            } else {
-              const cloudVal = mergedLevels[lvlKey];
-              mergedLevels[lvlKey] = {
-                clearedAt: Math.max(cloudVal.clearedAt || 0, localVal.clearedAt || 0),
-                difficulty: localVal.difficulty || cloudVal.difficulty,
-                bestTime: (cloudVal.bestTime && localVal.bestTime) 
-                  ? Math.min(cloudVal.bestTime, localVal.bestTime) 
-                  : (localVal.bestTime || cloudVal.bestTime)
-              };
-            }
-          }
-          local.completedLevels = mergedLevels;
-
-          // 4. Stats: Union and best totals
-          local.stats = local.stats || {};
-          const cloudStats = cloud.stats || {};
-          local.stats.levelsCompleted = Object.keys(mergedLevels).length;
-          local.stats.matchesPlayed = Math.max(local.stats.matchesPlayed || 0, cloudStats.matchesPlayed || 0);
-          local.stats.matchesWon = Math.max(local.stats.matchesWon || 0, cloudStats.matchesWon || 0);
-          local.stats.matchesLost = Math.max(local.stats.matchesLost || 0, cloudStats.matchesLost || 0);
-          local.stats.streakDays = Math.max(local.stats.streakDays || 0, cloudStats.streakDays || 0);
-          if (cloudStats.fastestTime) {
-            local.stats.fastestTime = local.stats.fastestTime 
-              ? Math.min(local.stats.fastestTime, cloudStats.fastestTime) 
-              : cloudStats.fastestTime;
-          }
-
-          // 5. Achievements: Unlock if unlocked either locally or on cloud
-          const cloudAchMap = new Map((cloud.achievements || []).map(a => [a.id, a]));
-          (local.achievements || []).forEach(a => {
-            const ca = cloudAchMap.get(a.id);
-            if (ca && ca.unlocked) a.unlocked = true;
-          });
-
-          // 6. Themes: Union of owned themes
-          const cloudThemes = cloud.themes || { owned: ['classic'], active: 'classic' };
-          const mergedOwnedThemes = Array.from(new Set([
-            ...(themesState.owned || ['classic']),
-            ...(cloudThemes.owned || ['classic'])
-          ]));
-          themesState.owned = mergedOwnedThemes;
-          themesState.active = themesState.active || cloudThemes.active || 'classic';
-
-          try {
-            localStorage.setItem('arrout_themes_v1', JSON.stringify(themesState));
-            if (window.ArroutThemes && window.ArroutThemes.state) {
-              window.ArroutThemes.state.owned = mergedOwnedThemes;
-            }
-          } catch (e) {}
-
-          // Save merged data locally
+          // Save merged data locally without triggering redundant debounced sync
           if (window.storageManager) {
             window.storageManager.data = local;
-            window.storageManager.save();
+            if (typeof window.storageManager.saveLocalOnly === 'function') {
+              window.storageManager.saveLocalOnly();
+            } else {
+              try { localStorage.setItem('arrow_escape_player_data_v1', JSON.stringify(local)); } catch (e) {}
+            }
           }
 
           // Update HUD and views
@@ -840,6 +937,9 @@
             if (typeof window.app.updateHUD === 'function') window.app.updateHUD();
             if (typeof window.app.renderProfile === 'function') window.app.renderProfile();
             if (typeof window.app.renderLevelGrid === 'function') window.app.renderLevelGrid();
+            if (window.app.currentScreen === 'daily' && typeof window.app.renderDailyChallenge === 'function') {
+              window.app.renderDailyChallenge();
+            }
           }
 
           // Write back merged document to Firestore
@@ -870,17 +970,19 @@
         }
       } catch (err) {
         console.error('[FirebaseSync] Sync error during login:', err);
+        setPendingSync(true);
       } finally {
         isSyncing = false;
-        this.setSyncStatus('🟢 Real-Time Cloud Sync Active');
+        this.setSyncStatus(hasPendingSync ? '⚠️ Cloud Sync Pending (Offline)' : '🟢 Real-Time Cloud Sync Active');
       }
     },
 
     /**
-     * Debounced save to Firestore triggered whenever storageManager.save() runs
+     * Debounced save to Firestore triggered whenever local progress changes
      */
     scheduleCloudSync() {
-      if (!this.db || !this.user) return;
+      setPendingSync(true);
+      if (!this.db || !this.user || isSyncing) return;
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
         this.saveToCloudNow();
@@ -889,6 +991,14 @@
 
     async saveToCloudNow() {
       if (!this.db || !this.user) return;
+      clearTimeout(syncTimer);
+      syncTimer = null;
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setPendingSync(true);
+        this.setSyncStatus('⚠️ Cloud Sync Pending (Offline)');
+        return;
+      }
 
       try {
         const local = (window.storageManager && window.storageManager.data) ? window.storageManager.data : {};
@@ -896,6 +1006,12 @@
         try {
           const tRaw = localStorage.getItem('arrout_themes_v1');
           if (tRaw) themesState = JSON.parse(tRaw);
+        } catch (e) {}
+
+        let dailyProgress = {};
+        try {
+          const dRaw = localStorage.getItem('arrout_daily_v1');
+          if (dRaw) dailyProgress = JSON.parse(dRaw);
         } catch (e) {}
 
         const profileData = {
@@ -907,6 +1023,7 @@
         if (this.user.email) profileData.email = String(this.user.email).slice(0, 200);
         if (this.user.photoURL) profileData.photoURL = String(this.user.photoURL).slice(0, 500);
 
+        const totalCleared = Object.keys(local.completedLevels || {}).length;
         const payload = {
           userId: this.user.uid,
           coins: 0,
@@ -915,15 +1032,21 @@
           playerId: String(local.playerId || 'AE-000000').slice(0, 50),
           profile: profileData,
           stats: {
-            levelsCompleted: Number((local.stats && local.stats.levelsCompleted) || Object.keys(local.completedLevels || {}).length) || 0,
+            levelsCompleted: totalCleared,
             matchesPlayed: Number((local.stats && local.stats.matchesPlayed) || 0),
             matchesWon: Number((local.stats && local.stats.matchesWon) || 0),
             matchesLost: Number((local.stats && local.stats.matchesLost) || 0),
             streakDays: Number((local.stats && local.stats.streakDays) || 0),
             fastestTime: Number((local.stats && local.stats.fastestTime) || 0),
-            totalPuzzlesSolved: Number((local.stats && local.stats.levelsCompleted) || Object.keys(local.completedLevels || {}).length) || 0
+            totalPuzzlesSolved: totalCleared
           },
           completedLevels: local.completedLevels || {},
+          tournamentWeekId: local.tournamentWeekId || null,
+          tournamentPoints: Number(local.tournamentPoints) || 0,
+          tournamentWeeklyLevels: Array.isArray(local.tournamentWeeklyLevels) ? local.tournamentWeeklyLevels : [],
+          tournamentQualifyingLevels: Array.isArray(local.tournamentQualifyingLevels) ? local.tournamentQualifyingLevels : [],
+          tournamentScore: local.tournamentScore || null,
+          dailyProgress: dailyProgress,
           achievements: (local.achievements || []).map(a => ({ id: a.id, unlocked: !!a.unlocked })),
           themes: themesState,
           settings: local.settings || {},
@@ -931,6 +1054,7 @@
         };
 
         await this.db.collection('users').doc(this.user.uid).set(payload, { merge: true });
+        setPendingSync(false);
         this.setSyncStatus('🟢 Real-Time Cloud Sync Active');
 
         // Also submit tournament score if points exist
@@ -942,6 +1066,7 @@
         }
       } catch (err) {
         console.warn('[FirebaseSync] Cloud sync write failed (will retry):', err);
+        setPendingSync(true);
         this.setSyncStatus('⚠️ Cloud Sync Pending (Offline)');
       }
     },
@@ -1118,15 +1243,23 @@
     }
   };
 
-  // Automatically hook into StorageManager.save so any game progression backs up to Cloud
-  function hookStorageManager() {
-    if (!window.StorageManager) return;
-    const origSave = window.StorageManager.prototype.save;
-    window.StorageManager.prototype.save = function () {
-      const res = origSave.apply(this, arguments);
-      FirebaseSync.scheduleCloudSync();
-      return res;
-    };
+  // Flush pending cloud sync on network restore or page background/unload
+  function setupSyncLifecycleHooks() {
+    window.addEventListener('online', () => {
+      if (FirebaseSync.user && hasPendingSync) {
+        FirebaseSync.saveToCloudNow();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && FirebaseSync.user && (hasPendingSync || syncTimer)) {
+        FirebaseSync.saveToCloudNow();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (FirebaseSync.user && (hasPendingSync || syncTimer)) {
+        FirebaseSync.saveToCloudNow();
+      }
+    });
   }
 
   // Hook app.renderProfile to always refresh auth UI when profile screen is opened
@@ -1142,7 +1275,7 @@
 
   // Initialize
   function boot() {
-    hookStorageManager();
+    setupSyncLifecycleHooks();
     hookApp();
     FirebaseSync.init();
     window.FirebaseSync = FirebaseSync;

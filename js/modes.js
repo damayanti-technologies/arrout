@@ -68,7 +68,12 @@
   /* ================= DAILY ================= */
   var DK = 'arrout_daily_v1';
   function dload() { try { return JSON.parse(localStorage.getItem(DK) || '{}'); } catch (e) { return {}; } }
-  function dsave(o) { try { localStorage.setItem(DK, JSON.stringify(o)); } catch (e) {} }
+  function dsave(o) {
+    try { localStorage.setItem(DK, JSON.stringify(o)); } catch (e) {}
+    if (window.FirebaseSync && typeof window.FirebaseSync.scheduleCloudSync === 'function') {
+      window.FirebaseSync.scheduleCloudSync();
+    }
+  }
   function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function dayIndex(d) {
     var N = SETS.daily.get().length || 1, u = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);

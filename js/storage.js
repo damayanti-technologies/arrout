@@ -7,7 +7,8 @@
  */
 
 const STORAGE_KEY = 'arrow_escape_player_data_v1';
-const RESET_KEYS = [STORAGE_KEY, 'arrout_settings_v1', 'arrout_themes_v1', 'arrout_daily_v1', 'arrout_battle_v1', 'arrout_last_quote', 'arrout_tutorial_v1'];
+const BACKUP_KEY = 'arrout_progress_backup_v1';
+const RESET_KEYS = [STORAGE_KEY, BACKUP_KEY, 'arrout_settings_v1', 'arrout_themes_v1', 'arrout_daily_v1', 'arrout_battle_v1', 'arrout_last_quote', 'arrout_tutorial_v1'];
 
 const DEFAULT_ACHIEVEMENTS = [
   { id: 'first_escape', name: 'First Freedom', desc: 'Clear your first arrow puzzle.', unlocked: false },
@@ -30,7 +31,19 @@ class StorageManager {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) return this.mergeDefaults(JSON.parse(raw));
     } catch (e) {
-      console.warn('Failed to load storage, using defaults:', e);
+      console.warn('Failed to load primary storage, checking backup:', e);
+    }
+    try {
+      const bak = localStorage.getItem(BACKUP_KEY);
+      if (bak) {
+        const parsed = JSON.parse(bak);
+        if (parsed && typeof parsed === 'object' && parsed.completedLevels) {
+          console.info('[StorageManager] Restored player progress from backup key.');
+          return this.mergeDefaults(parsed);
+        }
+      }
+    } catch (e2) {
+      console.warn('Failed to load backup storage, using defaults:', e2);
     }
     return this.getDefaultData();
   }
@@ -72,6 +85,7 @@ class StorageManager {
     if (typeof merged.tournamentPoints !== 'number') merged.tournamentPoints = 0;
     if (!Array.isArray(merged.tournamentWeeklyLevels)) merged.tournamentWeeklyLevels = [];
     if (!merged.completedLevels || typeof merged.completedLevels !== 'object') merged.completedLevels = {};
+    merged.stats.levelsCompleted = Object.keys(merged.completedLevels).length;
     if (!Array.isArray(merged.tournamentQualifyingLevels)) merged.tournamentQualifyingLevels = [];
     // keep every default achievement; carry over the saved unlocked flag
     const savedAch = new Map((saved.achievements || []).map(a => [a.id, a]));
@@ -86,12 +100,32 @@ class StorageManager {
     return merged;
   }
 
-  save() {
+  saveLocalOnly() {
+    if (this.data && this.data.completedLevels) {
+      this.data.stats = this.data.stats || {};
+      this.data.stats.levelsCompleted = Object.keys(this.data.completedLevels).length;
+    }
+    const serialized = JSON.stringify(this.data);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+      localStorage.setItem(STORAGE_KEY, serialized);
     } catch (e) {
       console.error('Failed to save to localStorage:', e);
     }
+    try {
+      localStorage.setItem(BACKUP_KEY, JSON.stringify({
+        playerId: this.data.playerId,
+        username: this.data.username,
+        rating: this.data.rating,
+        stats: this.data.stats,
+        completedLevels: this.data.completedLevels,
+        achievements: this.data.achievements,
+        updatedAt: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  save() {
+    this.saveLocalOnly();
     if (window.FirebaseSync && typeof window.FirebaseSync.scheduleCloudSync === 'function') {
       window.FirebaseSync.scheduleCloudSync();
     }
