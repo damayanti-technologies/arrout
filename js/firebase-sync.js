@@ -759,7 +759,7 @@
         local.stats.levelsCompleted = totalCleared;
         changed = true;
       }
-      ['matchesPlayed', 'matchesWon', 'matchesLost', 'streakDays'].forEach(k => {
+      ['matchesPlayed', 'matchesWon', 'matchesLost'].forEach(k => {
         const cv = Number(cloudStats[k]) || 0;
         const lv = Number(local.stats[k]) || 0;
         if (cv > lv) {
@@ -839,33 +839,6 @@
         }
       } catch (e) {}
 
-      // 8. Daily Challenge Progress (arrout_daily_v1): Union of solved dates
-      if (cloud.dailyProgress && typeof cloud.dailyProgress === 'object') {
-        try {
-          const dLocal = JSON.parse(localStorage.getItem('arrout_daily_v1') || '{}');
-          dLocal.done = dLocal.done || {};
-          const dCloud = cloud.dailyProgress;
-          let dChanged = false;
-          for (const [dateKey, cRec] of Object.entries(dCloud.done || {})) {
-            if (!dLocal.done[dateKey]) {
-              dLocal.done[dateKey] = cRec;
-              dChanged = true;
-            } else if (cRec && cRec.ms && (!dLocal.done[dateKey].ms || cRec.ms < dLocal.done[dateKey].ms)) {
-              dLocal.done[dateKey] = cRec;
-              dChanged = true;
-            }
-          }
-          if (dCloud.maxKey && (!dLocal.maxKey || dCloud.maxKey > dLocal.maxKey)) {
-            dLocal.maxKey = dCloud.maxKey;
-            dChanged = true;
-          }
-          if (dChanged) {
-            localStorage.setItem('arrout_daily_v1', JSON.stringify(dLocal));
-            changed = true;
-          }
-        } catch (e) {}
-      }
-
       return { changed, localHasNewer };
     },
 
@@ -891,9 +864,6 @@
           if (typeof window.app.updateHUD === 'function') window.app.updateHUD();
           if (typeof window.app.renderProfile === 'function') window.app.renderProfile();
           if (typeof window.app.renderLevelGrid === 'function') window.app.renderLevelGrid();
-          if (window.app.currentScreen === 'daily' && typeof window.app.renderDailyChallenge === 'function') {
-            window.app.renderDailyChallenge();
-          }
         }
         this.setSyncStatus('🟢 Real-Time Cloud Sync Active');
       }
@@ -937,9 +907,6 @@
             if (typeof window.app.updateHUD === 'function') window.app.updateHUD();
             if (typeof window.app.renderProfile === 'function') window.app.renderProfile();
             if (typeof window.app.renderLevelGrid === 'function') window.app.renderLevelGrid();
-            if (window.app.currentScreen === 'daily' && typeof window.app.renderDailyChallenge === 'function') {
-              window.app.renderDailyChallenge();
-            }
           }
 
           // Write back merged document to Firestore
@@ -1008,12 +975,6 @@
           if (tRaw) themesState = JSON.parse(tRaw);
         } catch (e) {}
 
-        let dailyProgress = {};
-        try {
-          const dRaw = localStorage.getItem('arrout_daily_v1');
-          if (dRaw) dailyProgress = JSON.parse(dRaw);
-        } catch (e) {}
-
         const profileData = {
           displayName: String(this.user.displayName || local.username || 'Arrow Pilot').slice(0, 100),
           username: String(local.username || 'Arrow Pilot').slice(0, 50),
@@ -1036,7 +997,6 @@
             matchesPlayed: Number((local.stats && local.stats.matchesPlayed) || 0),
             matchesWon: Number((local.stats && local.stats.matchesWon) || 0),
             matchesLost: Number((local.stats && local.stats.matchesLost) || 0),
-            streakDays: Number((local.stats && local.stats.streakDays) || 0),
             fastestTime: Number((local.stats && local.stats.fastestTime) || 0),
             totalPuzzlesSolved: totalCleared
           },
@@ -1046,7 +1006,6 @@
           tournamentWeeklyLevels: Array.isArray(local.tournamentWeeklyLevels) ? local.tournamentWeeklyLevels : [],
           tournamentQualifyingLevels: Array.isArray(local.tournamentQualifyingLevels) ? local.tournamentQualifyingLevels : [],
           tournamentScore: local.tournamentScore || null,
-          dailyProgress: dailyProgress,
           achievements: (local.achievements || []).map(a => ({ id: a.id, unlocked: !!a.unlocked })),
           themes: themesState,
           settings: local.settings || {},

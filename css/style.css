@@ -1650,6 +1650,17 @@ html[data-dark="1"] .hero-triangle-arrow {
   grid-template-columns: 1fr 1fr;
   gap: clamp(6px, 0.9vh, 9px);
 }
+.home-modes-grid .card-levels {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(10px, 1.3vh, 14px) clamp(12px, 1.6vh, 16px);
+}
+.home-modes-grid .card-levels .mode-meta {
+  flex: 1;
+}
 .mode-clay-card {
   background: #FFFFFF;
   border-radius: clamp(14px, 1.8vh, 18px);

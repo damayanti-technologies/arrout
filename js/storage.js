@@ -59,8 +59,6 @@ class StorageManager {
         matchesPlayed: 0,
         matchesWon: 0,
         matchesLost: 0,
-        streakDays: 0,
-        lastDailyDate: null,
         fastestTime: 0
       },
       // levelId ("LVL-12") -> { clearedAt, difficulty, bestTime }

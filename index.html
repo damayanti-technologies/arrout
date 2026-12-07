@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#6366F1">
 <title>ARROUT — Free Arrow Escape Puzzle Game | Play Online</title>
-<meta name="description" content="Play ARROUT free online! A calm and clever arrow-escape puzzle game with 5000+ levels, weekly global tournaments, 1v1 live multiplayer duels, and daily challenges.">
+<meta name="description" content="Play ARROUT free online! A calm and clever arrow-escape puzzle game with 5000+ levels, weekly global tournaments, and 1v1 live multiplayer duels.">
 <meta name="keywords" content="arrout, arrow escape, arrow puzzle, puzzle games, free online games, brain games, logic puzzle, multiplayer puzzle, unblock puzzle">
 <meta name="author" content="Damayanti Technologies">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -142,7 +142,6 @@ html[data-dark="1"] #arrout-tut .tut-msg{color:#A9B8FF}
 @keyframes tutGlow{50%{box-shadow:0 8px 30px rgba(99,102,241,.7)}}
 </style>
 <script src="levels-5000.js" defer></script>
-<script src="levels-daily.js" defer></script>
 <script src="levels-room.js" defer></script>
 <script src="levels-battle.js" defer></script>
 </head>
@@ -227,10 +226,6 @@ html[data-dark="1"] #arrout-tut .tut-msg{color:#A9B8FF}
           </button>
 
           <div class="home-top-right">
-            <div class="home-streak-pill" data-nav="daily" title="Daily streak">
-              <span class="streak-flame">🔥</span>
-              <span id="home-streak-count">0</span>
-            </div>
             <button class="home-icon-btn" data-nav="settings" aria-label="Settings">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"/>
@@ -339,25 +334,7 @@ html[data-dark="1"] #arrout-tut .tut-msg{color:#A9B8FF}
               <div id="home-cleared-count" class="mode-badge badge-sky">0/5000</div>
             </div>
 
-            <!-- 2. Daily Challenge -->
-            <div class="mode-clay-card card-daily" data-nav="daily" role="button" tabindex="0">
-              <div class="mode-icon-circle bg-emerald">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="4" stroke="#059669"></rect>
-                  <line x1="16" y1="2" x2="16" y2="6"></line>
-                  <line x1="8" y1="2" x2="8" y2="6"></line>
-                  <line x1="3" y1="10" x2="21" y2="10"></line>
-                  <circle cx="12" cy="15" r="2" fill="#059669"></circle>
-                </svg>
-              </div>
-              <div class="mode-meta">
-                <div class="mode-title">Daily</div>
-                <div class="mode-sub">Fresh Puzzle</div>
-              </div>
-              <div class="mode-badge badge-emerald">Today 📅</div>
-            </div>
-
-            <!-- 3. Battle vs Computer AI -->
+            <!-- 2. Battle vs Computer AI -->
             <div class="mode-clay-card card-pvp" data-nav="1v1" role="button" tabindex="0">
               <div class="mode-icon-circle bg-indigo">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
@@ -613,27 +590,6 @@ html[data-dark="1"] #arrout-tut .tut-msg{color:#A9B8FF}
         <div style="background: #FFF; border-radius: 28px; padding: 22px; text-align: center; box-shadow: var(--clay-shadow); margin-bottom: 16px;">
           <div id="profile-avatar-large" style="width: 80px; height: 80px; border-radius: 50%; background: #E8EEF8; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; margin: 0 auto 12px auto;">🎯</div>
           <h3 id="profile-display-name" style="font-family: var(--font-serif); font-size: 1.35rem; font-weight: 800; color: var(--text-navy); margin: 6px 0 2px 0;">Arrow Pilot</h3>
-        </div>
-      </section>
-
-      <!-- ================= DAILY CHALLENGE SCREEN ================= -->
-      <section id="screen-daily" class="app-screen">
-        <div class="screen-header-bar">
-          <button class="btn-back-soft btn-back" aria-label="Back">←</button>
-          <h2 class="screen-main-title">Daily Challenge</h2>
-          <div style="width: 40px;"></div>
-        </div>
-
-        <div style="background: linear-gradient(135deg, #EBF8F2 0%, #DCF3E8 100%); border-radius: 28px; padding: 26px 20px; text-align: center; box-shadow: var(--clay-shadow);">
-          <div style="font-size: 2.8rem; margin-bottom: 8px;">📅</div>
-          <h2 id="daily-challenge-date" style="font-family: var(--font-serif); font-size: 1.8rem; color: var(--text-navy); margin-bottom: 8px;">2026-10-15</h2>
-          <div id="daily-info" class="daily-info"></div>
-          <p style="color: var(--text-muted); font-size: 0.88rem; line-height: 1.45; margin-bottom: 22px;">
-            Every day brings a unique puzzle. Come back each day for a fresh new challenge!
-          </p>
-          <button id="btn-play-daily" class="btn-primary-clay" style="background: #059669;">
-            PLAY TODAY'S PUZZLE
-          </button>
         </div>
       </section>
 

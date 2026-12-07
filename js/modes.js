@@ -1,19 +1,17 @@
 /* =====================================================================
-   SPECIAL PUZZLE MODES: Daily Challenge, Room Race, Battle
-   Each mode has its own set of hard, large puzzles (not the 100 normal levels):
-     levels-daily.js   -> window.ARROUT_DAILY_LEVELS
+   SPECIAL PUZZLE MODES: Room Race, Battle
+   Each mode has its own set of hard, large puzzles:
      levels-room.js    -> window.ARROUT_ROOM_LEVELS
      levels-battle.js  -> window.ARROUT_BATTLE_LEVELS
-   Puzzle numbers: daily 10001+, room 20001+, battle 30001+
+   Puzzle numbers: room 20001+, battle 30001+
    ===================================================================== */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var SETS = {
-    daily:  { base: 10001, get: function () { return window.ARROUT_DAILY_LEVELS  || []; }, label: 'Daily Challenge' },
     room:   { base: 20001, get: function () { return window.ARROUT_ROOM_LEVELS   || []; }, label: 'Room Race' },
     battle: { base: 30001, get: function () { return window.ARROUT_BATTLE_LEVELS || []; }, label: 'Battle' }
   };
-  function modeOf(n) { n = +n; return n >= 30001 ? 'battle' : n >= 20001 ? 'room' : n >= 10001 ? 'daily' : null; }
+  function modeOf(n) { n = +n; return n >= 30001 ? 'battle' : n >= 20001 ? 'room' : null; }
   function entry(n) { var m = modeOf(n); if (!m) return null; return SETS[m].get()[n - SETS[m].base] || null; }
   function toast(m) { if (window.showToast) window.showToast(m); }
   function fmt(ms) {
@@ -63,50 +61,6 @@
       var done = Object.keys(window.storageManager.data.completedLevels || {}).map(function (k) { return parseInt(String(k).replace(/\D/g, ''), 10); }).filter(function (x) { return x && x < 10001; });
       return Math.min(1000, (done.length ? Math.max.apply(null, done) : 0) + 1);
     } catch (e) { return 1; }
-  }
-
-  /* ================= DAILY ================= */
-  var DK = 'arrout_daily_v1';
-  function dload() { try { return JSON.parse(localStorage.getItem(DK) || '{}'); } catch (e) { return {}; } }
-  function dsave(o) {
-    try { localStorage.setItem(DK, JSON.stringify(o)); } catch (e) {}
-    if (window.FirebaseSync && typeof window.FirebaseSync.scheduleCloudSync === 'function') {
-      window.FirebaseSync.scheduleCloudSync();
-    }
-  }
-  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function dayIndex(d) {
-    var N = SETS.daily.get().length || 1, u = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
-    return ((u % N) + N) % N;
-  }
-  function streak(done) {
-    var d = new Date(), s = 0; if (!done[ymd(d)]) d.setDate(d.getDate() - 1);
-    while (done[ymd(d)]) { s++; d.setDate(d.getDate() - 1); }
-    return s;
-  }
-  function renderDaily(app) {
-    var d = new Date(), key = ymd(d), idx = dayIndex(d), e = SETS.daily.get()[idx], st = dload(); st.done = st.done || {};
-    if ($('daily-challenge-date')) $('daily-challenge-date').textContent = key;
-    var info = $('daily-info');
-    if (!info) { info = document.createElement('div'); info.id = 'daily-info'; info.className = 'daily-info'; var anchor = $('daily-challenge-date').nextElementSibling; anchor.parentNode.insertBefore(info, anchor); }
-    var btn = $('btn-play-daily'); if (!e) { info.textContent = 'No puzzle available.'; return; }
-    var did = st.done[key];
-    info.innerHTML = '<div class="di-main">' + esc(e.icon + ' ' + e.shapeName) + '</div><div class="di-sub">' + e.arrowCount + ' arrows · ' + e.cols + '×' + e.rows + ' grid</div>' +
-      (did ? '<div class="di-done">✅ Cleared today in ' + fmt(did.ms) + '. A new puzzle comes tomorrow.</div>' : '<div class="di-sub">Clear all arrows to solve today\'s puzzle.</div>');
-    btn.textContent = did ? 'PLAY AGAIN' : "PLAY TODAY'S PUZZLE";
-    btn.onclick = function () { app.navigate('puzzle', SETS.daily.base + idx); };
-  }
-  function hookDaily(app, eng, n) {
-    eng.onComplete = function (stats) {
-      var d = new Date(), key = ymd(d), st = dload(); st.done = st.done || {};
-      var ms = Math.round((+stats.totalTime || 0) * 1000), clockBack = !!(st.maxKey && key < st.maxKey), first = !st.done[key] && !clockBack;
-      if (clockBack) { app.showToast && app.showToast('Device date is earlier than your last daily clear, so no bonus.'); }
-      if (!st.maxKey || key > st.maxKey) st.maxKey = key;
-      if (!clockBack && (first || !st.done[key] || ms < st.done[key].ms)) st.done[key] = { ms: ms };
-      dsave(st);
-      app.showVictoryModal({ title: 'Daily Challenge Cleared!', time: stats.totalTime + 's', moves: stats.moves,
-        nextAction: function () { app.navigate('daily', null, { replace: true }); } });
-    };
   }
 
   /* ================= BATTLE (Real-Time 1v1 with Online Players & 15s Bot Fallback) ================= */
@@ -677,16 +631,11 @@
       '.vx-row{display:flex;align-items:center;gap:10px;background:#F1F5FB;border-radius:12px;padding:8px 12px;font-size:.88rem;color:var(--text-navy)}' +
       '.vx-row.win{background:#E6F6EC;box-shadow:inset 0 0 0 2px #7CCB9B}.vx-row.me .vx-name{font-weight:800}' +
       '.vx-pos{width:22px;text-align:center;font-weight:800}.vx-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-time{font-weight:800;font-variant-numeric:tabular-nums}' +
-      '.vx-note{margin-top:8px;font-size:.78rem;color:var(--text-muted);text-align:center}' +
-      '.daily-info{margin:0 0 14px;padding:12px;border-radius:16px;background:rgba(255,255,255,.7);color:var(--text-navy)}' +
-      '.di-tag{display:inline-block;font-size:.65rem;font-weight:800;letter-spacing:1px;background:#FDE2E2;color:#C53030;border-radius:8px;padding:2px 8px}' +
-      '.di-main{font-weight:800;font-size:1.15rem;margin-top:6px}.di-sub{font-size:.8rem;color:var(--text-muted);margin-top:2px}.di-done{margin-top:8px;font-weight:700;font-size:.82rem;color:#1F7A55}';
+      '.vx-note{margin-top:8px;font-size:.78rem;color:var(--text-muted);text-align:center}';
     document.head.appendChild(css);
 
     ['showResultModal', 'showVictoryModal'].forEach(function (k) { var o = app[k].bind(app); app[k] = function (a) { clearExtra(); return o(a); }; });
 
-    var rd = app.renderDailyChallenge.bind(app);
-    app.renderDailyChallenge = function () { rd(); renderDaily(app); };
     app.start1v1Matchmaking = function () { startBattle(app); };
     app.cancel1v1Matchmaking = cancelBattle;
 
@@ -697,8 +646,7 @@
       var eng = app.bendingEngine, e = entry(l);
       if (!m) { var h = $('pvp-live-hud'); if (h && !(window.ArroutRoom && window.ArroutRoom.inGame)) h.style.display = 'none'; return; }
       if (!eng || !e) return;
-      var t = $('puzzle-level-title'); if (t) t.textContent = ({ daily: 'Daily Challenge', room: 'Room Race', battle: 'Battle' })[m];
-      if (m === 'daily') { var h2 = $('pvp-live-hud'); if (h2) h2.style.display = 'none'; hookDaily(app, eng, l); }
+      var t = $('puzzle-level-title'); if (t) t.textContent = ({ room: 'Room Race', battle: 'Battle' })[m];
       if (m === 'battle') hookBattle(app, eng, l);
     };
 

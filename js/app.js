@@ -30,7 +30,6 @@ class ArroutApp {
     this.updateHUD();
     this.renderProfile();
     this.renderWeeklyTournament();
-    this.renderDailyChallenge();
     this.initRatingModal();
 
     // Lock scroll movement on home screen so it stays completely fixed
@@ -181,8 +180,6 @@ class ArroutApp {
     const maxLvl = this.maxLevel();
     const homeCleared = document.getElementById('home-cleared-count');
     if (homeCleared) homeCleared.textContent = `${cleared}/${maxLvl}`;
-    const homeStreak = document.getElementById('home-streak-count');
-    if (homeStreak) homeStreak.textContent = (data.stats && data.stats.streakDays) || 0;
   }
 
   switchScreen(screenName, levelNum = null, updateHistory = true) {
@@ -273,8 +270,6 @@ class ArroutApp {
       this.renderProfile();
     } else if (screenName === 'tournament') {
       this.renderWeeklyTournament();
-    } else if (screenName === 'daily') {
-      this.renderDailyChallenge();
     }
 
     this.updateHUD();
@@ -934,12 +929,6 @@ class ArroutApp {
         renderBoard(list);
       });
     }
-  }
-
-  // --- Daily Challenge (screen is completed by js/modes.js) ---
-  renderDailyChallenge() {
-    const dateEl = document.getElementById('daily-challenge-date');
-    if (dateEl) dateEl.textContent = new Date().toDateString();
   }
 
   // --- Shop (screen is built by js/themes.js) ---

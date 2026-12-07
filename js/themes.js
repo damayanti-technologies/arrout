@@ -37,7 +37,7 @@
     'html[data-ui] body{background:var(--u-bg2)!important;color:var(--text-navy)}',
     'html[data-ui] .mobile-app-frame{background:linear-gradient(180deg,var(--u-bg1),var(--u-bg2))!important;isolation:isolate}',
     'html[data-ui] .card-play,html[data-ui] .featured-play-card{background:linear-gradient(135deg,var(--u-p1),var(--u-p2))!important}',
-    'html[data-ui] .card-pvp{background:var(--u-c0)!important}html[data-ui] .card-room{background:var(--u-c1)!important}html[data-ui] .card-daily{background:var(--u-c2)!important}',
+    'html[data-ui] .card-pvp{background:var(--u-c0)!important}html[data-ui] .card-room{background:var(--u-c1)!important}',
     'html[data-ui] .card-tournament{background:var(--u-c3)!important}',
     'html[data-ui] .home-logo{color:var(--u-title)!important;-webkit-text-fill-color:var(--u-title)!important}',
     'html[data-ui] .home-icon-btn{background:var(--u-pill)!important;color:var(--u-acc-text)!important}',
