@@ -113,7 +113,9 @@
         }
 
         console.log('[FirebaseSync] Firebase initialized successfully.');
-        this.initGoogleOneTap();
+        if (!window.AndroidBridge) {
+          this.initGoogleOneTap();
+        }
       } catch (err) {
         console.error('[FirebaseSync] Initialization failed:', err);
         this.isConfigured = false;
