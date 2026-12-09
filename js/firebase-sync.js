@@ -517,6 +517,10 @@
       if (!data || !data.email) return;
       console.log('[FirebaseSync] Native Google Sign-In response received for:', data.email);
 
+      if (!this.auth || !this.db) {
+        try { this.init(); } catch (e) {}
+      }
+
       let firebaseUser = null;
       if (this.auth && data.idToken) {
         try {
@@ -822,7 +826,7 @@
         }
       });
 
-      // 7. Themes: Union of owned themes
+      // 7. Themes & Settings: Union of owned themes + sync cloud settings when missing locally
       try {
         let themesState = { owned: ['classic'], active: 'classic' };
         const tRaw = localStorage.getItem('arrout_themes_v1');
@@ -836,6 +840,25 @@
           if (window.ArroutThemes && window.ArroutThemes.state) {
             window.ArroutThemes.state.owned = mergedOwned;
           }
+          changed = true;
+        }
+      } catch (e) {}
+
+      try {
+        if (cloud.settings && typeof cloud.settings === 'object' && !localStorage.getItem('arrout_settings_v1')) {
+          const restored = {
+            sound: cloud.settings.sound !== undefined ? !!cloud.settings.sound : true,
+            volume: typeof cloud.settings.volume === 'number' ? cloud.settings.volume : 70,
+            vibration: cloud.settings.vibration !== undefined ? !!cloud.settings.vibration : true,
+            cheer: cloud.settings.cheer !== undefined ? !!cloud.settings.cheer : true,
+            confetti: cloud.settings.confetti !== undefined ? !!cloud.settings.confetti : true,
+            guide: !!cloud.settings.guide,
+            speed: cloud.settings.speed || 'normal',
+            dark: !!cloud.settings.darkMode,
+            comfort: !!cloud.settings.eyeComfort
+          };
+          localStorage.setItem('arrout_settings_v1', JSON.stringify(restored));
+          if (window.arroutSettings) Object.assign(window.arroutSettings, restored);
           changed = true;
         }
       } catch (e) {}
@@ -893,6 +916,26 @@
           console.log('[FirebaseSync] Cloud data found. Merging local and cloud data...');
           this._mergeCloudIntoLocal(cloud, local, user);
 
+          // Also restore weekly tournament points from /tournaments/{weekId}/scores/{uid}
+          try {
+            const curWeek = (window.storageManager && typeof window.storageManager.getCurrentWeekId === 'function')
+              ? window.storageManager.getCurrentWeekId()
+              : (local.tournamentWeekId || null);
+            if (curWeek) {
+              const tSnap = await this.db.collection('tournaments').doc(curWeek).collection('scores').doc(user.uid).get();
+              if (tSnap.exists) {
+                const tData = tSnap.data() || {};
+                const cloudPts = Number(tData.points || tData.levelsCompleted || 0);
+                if (cloudPts > (Number(local.tournamentPoints) || 0)) {
+                  local.tournamentWeekId = curWeek;
+                  local.tournamentPoints = cloudPts;
+                }
+              }
+            }
+          } catch (tErr) {
+            console.warn('[FirebaseSync] Tournament cloud restore warning:', tErr);
+          }
+
           // Save merged data locally without triggering redundant debounced sync
           if (window.storageManager) {
             window.storageManager.data = local;
@@ -911,7 +954,7 @@
           }
 
           // Write back merged document to Firestore
-          await this.saveToCloudNow();
+          await this.saveToCloudNow(cloud.createdAt || null);
 
           // Sync weekly tournament score to Firebase Leaderboard
           if (window.tournamentManager && typeof window.tournamentManager.submitScoreToFirebase === 'function') {
@@ -957,7 +1000,7 @@
       }, SYNC_DEBOUNCE_MS);
     },
 
-    async saveToCloudNow() {
+    async saveToCloudNow(preservedCreatedAt) {
       if (!this.db || !this.user) return;
       clearTimeout(syncTimer);
       syncTimer = null;
@@ -968,56 +1011,101 @@
         return;
       }
 
+      // Ensure Firebase Auth session matches user.uid before writing to Firestore
+      const authCurrent = this.auth && this.auth.currentUser;
+      if (!authCurrent || authCurrent.uid !== this.user.uid) {
+        setPendingSync(true);
+        this.setSyncStatus('⚠️ Sign in again to sync cloud');
+        return;
+      }
+
       try {
         const local = (window.storageManager && window.storageManager.data) ? window.storageManager.data : {};
         let themesState = { owned: ['classic'], active: 'classic' };
         try {
           const tRaw = localStorage.getItem('arrout_themes_v1');
-          if (tRaw) themesState = JSON.parse(tRaw);
+          if (tRaw) {
+            const parsedThemes = JSON.parse(tRaw);
+            themesState = {
+              owned: Array.isArray(parsedThemes.owned) ? parsedThemes.owned.slice(0, 50) : ['classic'],
+              active: String(parsedThemes.active || 'classic').slice(0, 50)
+            };
+          }
         } catch (e) {}
 
         const profileData = {
-          displayName: String(this.user.displayName || local.username || 'Arrow Pilot').slice(0, 100),
-          username: String(local.username || 'Arrow Pilot').slice(0, 50),
-          playerId: String(local.playerId || 'AE-000000').slice(0, 50),
-          rating: Number(local.rating) || 1200
+          displayName: String(this.user.displayName || local.username || 'Arrow Pilot').slice(0, 100) || 'Arrow Pilot',
+          username: String(local.username || 'Arrow Pilot').slice(0, 50) || 'Arrow Pilot',
+          playerId: String(local.playerId || 'AE-000000').slice(0, 50) || 'AE-000000',
+          rating: Math.min(10000, Math.max(0, Number(local.rating) || 1200))
         };
-        if (this.user.email) profileData.email = String(this.user.email).slice(0, 200);
-        if (this.user.photoURL) profileData.photoURL = String(this.user.photoURL).slice(0, 500);
+        if (this.user.email && String(this.user.email).length >= 3) {
+          profileData.email = String(this.user.email).slice(0, 200);
+        }
+        if (this.user.photoURL && String(this.user.photoURL).length >= 1) {
+          profileData.photoURL = String(this.user.photoURL).slice(0, 500);
+        }
 
-        const totalCleared = Object.keys(local.completedLevels || {}).length;
+        // Sanitize settings strictly per firestore.rules isValidSettings()
+        const rawSettings = Object.assign({}, local.settings || {}, window.arroutSettings || {});
+        const safeSettings = {
+          sound: rawSettings.sound !== undefined ? !!rawSettings.sound : true,
+          volume: Math.min(100, Math.max(0, Number(rawSettings.volume !== undefined ? rawSettings.volume : 70) || 0)),
+          reducedMotion: !!rawSettings.reducedMotion,
+          vibration: rawSettings.vibration !== undefined ? !!rawSettings.vibration : true,
+          cheer: rawSettings.cheer !== undefined ? !!rawSettings.cheer : true,
+          confetti: rawSettings.confetti !== undefined ? !!rawSettings.confetti : true,
+          guide: !!rawSettings.guide,
+          speed: String(rawSettings.speed || 'normal').slice(0, 20),
+          speedMul: Math.min(10, Math.max(0, Number(rawSettings.speedMul) || 1)),
+          darkMode: !!(rawSettings.darkMode !== undefined ? rawSettings.darkMode : rawSettings.dark),
+          eyeComfort: !!(rawSettings.eyeComfort !== undefined ? rawSettings.eyeComfort : rawSettings.comfort)
+        };
+
+        // Cap completedLevels map at 2000 entries to satisfy firestore.rules
+        const allCompleted = local.completedLevels || {};
+        const completedKeys = Object.keys(allCompleted);
+        let safeCompletedLevels = allCompleted;
+        if (completedKeys.length > 2000) {
+          safeCompletedLevels = {};
+          completedKeys
+            .sort((a, b) => ((allCompleted[b] && allCompleted[b].clearedAt) || 0) - ((allCompleted[a] && allCompleted[a].clearedAt) || 0))
+            .slice(0, 2000)
+            .forEach(k => { safeCompletedLevels[k] = allCompleted[k]; });
+        }
+
+        const totalCleared = completedKeys.length;
         const payload = {
-          userId: this.user.uid,
+          userId: authCurrent.uid,
           coins: 0,
-          rating: Number(local.rating) || 1200,
-          username: String(this.user.displayName || local.username || 'Arrow Pilot').slice(0, 50),
-          playerId: String(local.playerId || 'AE-000000').slice(0, 50),
+          rating: Math.min(10000, Math.max(0, Number(local.rating) || 1200)),
+          username: String(this.user.displayName || local.username || 'Arrow Pilot').slice(0, 50) || 'Arrow Pilot',
+          playerId: String(local.playerId || 'AE-000000').slice(0, 50) || 'AE-000000',
           profile: profileData,
           stats: {
             levelsCompleted: totalCleared,
             matchesPlayed: Number((local.stats && local.stats.matchesPlayed) || 0),
             matchesWon: Number((local.stats && local.stats.matchesWon) || 0),
             matchesLost: Number((local.stats && local.stats.matchesLost) || 0),
-            fastestTime: Number((local.stats && local.stats.fastestTime) || 0),
+            fastestTime: Math.min(86400, Math.max(0, Number((local.stats && local.stats.fastestTime) || 0))),
             totalPuzzlesSolved: totalCleared
           },
-          completedLevels: local.completedLevels || {},
-          tournamentWeekId: local.tournamentWeekId || null,
-          tournamentPoints: Number(local.tournamentPoints) || 0,
-          tournamentWeeklyLevels: Array.isArray(local.tournamentWeeklyLevels) ? local.tournamentWeeklyLevels : [],
-          tournamentQualifyingLevels: Array.isArray(local.tournamentQualifyingLevels) ? local.tournamentQualifyingLevels : [],
-          tournamentScore: local.tournamentScore || null,
-          achievements: (local.achievements || []).map(a => ({ id: a.id, unlocked: !!a.unlocked })),
+          completedLevels: safeCompletedLevels,
+          achievements: (local.achievements || []).slice(0, 100).map(a => ({ id: a.id, unlocked: !!a.unlocked })),
           themes: themesState,
-          settings: local.settings || {},
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          settings: safeSettings,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          lastSyncedAt: firebase.firestore.FieldValue.serverTimestamp()
         };
+        if (preservedCreatedAt) {
+          payload.createdAt = preservedCreatedAt;
+        }
 
-        await this.db.collection('users').doc(this.user.uid).set(payload, { merge: true });
+        await this.db.collection('users').doc(authCurrent.uid).set(payload, { merge: true });
         setPendingSync(false);
         this.setSyncStatus('🟢 Real-Time Cloud Sync Active');
 
-        // Also submit tournament score if points exist
+        // Also submit tournament score to /tournaments/{weekId}/scores/{uid}
         if (window.tournamentManager && typeof window.tournamentManager.submitScoreToFirebase === 'function') {
           const pts = (local && local.tournamentPoints) || 0;
           if (pts > 0) {

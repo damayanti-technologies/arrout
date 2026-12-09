@@ -8,7 +8,13 @@
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   window.arroutSettings = S;
   function sync() { S.speedMul = MUL[S.speed] || 1; }
-  function save() { sync(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function save() {
+    sync();
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    if (window.FirebaseSync && typeof window.FirebaseSync.scheduleCloudSync === 'function') {
+      window.FirebaseSync.scheduleCloudSync();
+    }
+  }
   sync();
 
   function toast(m) { if (window.showToast) window.showToast(m); }
