@@ -588,6 +588,7 @@
           const u = result.user;
           const acc = {
             name: u.displayName || (u.email ? u.email.split('@')[0] : 'Arrow Pilot'),
+            displayName: u.displayName || (u.email ? u.email.split('@')[0] : 'Arrow Pilot'),
             email: u.email,
             photoURL: u.photoURL || '',
             uid: u.uid
@@ -877,7 +878,7 @@
      * Never loses progress. Combines local and cloud progress taking the best records.
      */
     async syncOnLogin(user) {
-      if (!this.db || !user) return;
+      if (!this.db || !user || isSyncing) return;
       isSyncing = true;
       clearTimeout(syncTimer);
       this.setSyncStatus('Syncing with Google Cloud...');

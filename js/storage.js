@@ -116,7 +116,13 @@ class StorageManager {
         rating: this.data.rating,
         stats: this.data.stats,
         completedLevels: this.data.completedLevels,
+        tournamentWeekId: this.data.tournamentWeekId,
+        tournamentPoints: this.data.tournamentPoints,
+        tournamentWeeklyLevels: this.data.tournamentWeeklyLevels,
+        tournamentQualifyingLevels: this.data.tournamentQualifyingLevels,
+        tournamentScore: this.data.tournamentScore,
         achievements: this.data.achievements,
+        settings: this.data.settings,
         updatedAt: Date.now()
       }));
     } catch (e) {}
