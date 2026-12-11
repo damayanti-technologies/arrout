@@ -92,7 +92,7 @@
     if (privBtn) privBtn.onclick = function () { openExternal('https://arrout.damayanticrest.online/privacy-policy/'); };
 
     var contactBtn = $('link-contact');
-    if (contactBtn) contactBtn.onclick = function () { openExternal('mailto:contact@damayanticrest.online'); };
+    if (contactBtn) contactBtn.onclick = function () { openExternal('mailto:web.sannivesham@gmail.com'); };
 
     // ---- display name sync (read-only) ----
     function current() {
